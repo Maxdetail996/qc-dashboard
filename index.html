@@ -609,28 +609,37 @@ dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
 dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag-over'); handleFile(e.dataTransfer.files[0]); });
 document.getElementById('file-input').addEventListener('change', e => handleFile(e.target.files[0]));
 
-// Auto-load database from GitHub via jsDelivr CDN
-const DB_URL = 'https://cdn.jsdelivr.net/gh/Maxdetail996/qc-dashboard@main/qc_database_2026-10-06.db';
+// Auto-load database from GitHub Pages (fixed filename, cache-busted)
+// Every month: replace qc_data.db in the repo → page auto-updates
+// jsDelivr CDN supports CORS — required for fetching binary files from GitHub Pages
+const DB_REPO_URL = 'https://cdn.jsdelivr.net/gh/Maxdetail996/qc-dashboard@main/qc_data.db';
 function autoLoadDB() {
-  if (!SQL) {
-    setTimeout(autoLoadDB, 300);
-    return;
-  }
-  showLoading(LANG==='zh'?'正在加载在线数据库…':'Loading online database...');
-  fetch(DB_URL)
+  if (!SQL) { setTimeout(autoLoadDB, 300); return; }
+  showLoading('Loading latest QC data…');
+  // Add timestamp to bypass CDN/browser cache so every open gets the freshest file
+  // jsDelivr caches by commit, so use the raw GitHub URL with a cache-buster instead
+  const rawUrl = 'https://raw.githubusercontent.com/Maxdetail996/qc-dashboard/main/qc_data.db';
+  fetch(rawUrl + '?v=' + Date.now(), { mode: 'cors' })
     .then(r => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.arrayBuffer();
     })
     .then(buf => {
+      if (db) { db.close(); db = null; }
       db = new SQL.Database(new Uint8Array(buf));
-      const filename = 'qc_database_2026-10-06.db';
       extractData();
-      buildDashboard(filename);
+      buildDashboard('qc_data.db');
       applyLang();
     })
-    .catch(e => {
-      showError((LANG==='zh'?'加载失败，请手动上传：':'Load failed, please upload manually: ') + e.message);
+    .catch(() => {
+      // Auto-load failed — show upload screen with a clear note
+      document.getElementById('upload-screen').style.display = 'flex';
+      document.getElementById('loading-screen').style.display = 'none';
+      const errEl = document.getElementById('upload-error');
+      if (errEl) {
+        errEl.textContent = 'Could not load data automatically — please upload a .db file manually.';
+        errEl.style.display = 'block';
+      }
     });
 }
 
