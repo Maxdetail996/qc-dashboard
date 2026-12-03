@@ -8,6 +8,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <style>
 :root {
   --bg:#0f1117; --surface:#1a1d27; --surface2:#22263a; --border:#2e3350;
@@ -208,6 +209,7 @@ th.sa .si::after{content:"▲"} th.sd .si::after{content:"▼"} th:not(.sa):not(
       <button class="tab" onclick="switchTab('records')">验货记录</button>
       <button class="tab" onclick="switchTab('brands')">品牌良率</button>
       <button class="tab" onclick="switchTab('lookup')">快速查找</button>
+      <button class="tab" onclick="switchTab('snapshot')" style="background:rgba(79,140,255,.12);border:1px solid rgba(79,140,255,.25)">📸 月报截图</button>
     </div>
     <div class="header-right">
       <span class="datasub" id="data-summary"></span>
@@ -273,6 +275,82 @@ th.sa .si::after{content:"▲"} th.sd .si::after{content:"▼"} th:not(.sa):not(
         </div>
       </div>
       <div class="chart-card mb16"><h3 data-i18n="s_top10">整体前 10 不良缺陷</h3><div style="padding:6px 0" id="ov-top10"></div></div>
+
+      <!-- Supplier Exclusion Comparison -->
+      <div class="chart-card mb16" id="ov-excl-card">
+        <div style="margin-bottom:16px">
+          <h3 style="margin:0 0 4px" data-i18n="s_excl_title">供应商排除对比</h3>
+          <p style="font-size:11px;color:var(--muted);margin:0 0 14px" data-i18n="s_excl_sub">勾选要排除的供应商，对比排除前后的整体不良率与合格率</p>
+          <!-- filter row -->
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 14px">
+            <div class="fg">
+              <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px" data-i18n="f_start_month">开始月份</label>
+              <select id="excl-from" onchange="renderSupplierExclusion()"
+                style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 10px;font-size:12px;outline:none;min-width:120px">
+                <option value="">全部</option>
+              </select>
+            </div>
+            <div class="fg">
+              <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px" data-i18n="f_end_month">结束月份</label>
+              <select id="excl-to" onchange="renderSupplierExclusion()"
+                style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 10px;font-size:12px;outline:none;min-width:120px">
+                <option value="">全部</option>
+              </select>
+            </div>
+            <div class="fg" style="flex:1;min-width:200px">
+              <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px" data-i18n="s_excl_select">排除供应商（可多选）</label>
+              <!-- custom multi-checkbox dropdown -->
+              <div style="position:relative" id="excl-sup-wrapper">
+                <div id="excl-sup-trigger" onclick="toggleExclDropdown()"
+                  style="background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 10px;font-size:12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;min-width:200px;user-select:none">
+                  <span id="excl-sup-label" style="color:var(--muted)" data-i18n="s_excl_placeholder">-- 请勾选 --</span>
+                  <span style="color:var(--muted);font-size:10px">▼</span>
+                </div>
+                <div id="excl-sup-panel" style="display:none;position:absolute;top:calc(100% + 4px);left:0;min-width:220px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 0;z-index:200;box-shadow:0 8px 24px rgba(0,0,0,.4);max-height:220px;overflow-y:auto">
+                </div>
+              </div>
+            </div>
+            <button onclick="resetExclF()" class="btn btn-ghost" style="font-size:11px;padding:5px 12px" data-i18n="f_reset">重置</button>
+          </div>
+        </div>
+        <div id="ov-excl-body" style="display:none">
+          <!-- KPI comparison: 4 boxes -->
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px" id="excl-kpi-row">
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center">
+              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px" id="excl-lbl-defrate-all">含全部 — 不良率</div>
+              <div id="excl-defrate-all" style="font-size:28px;font-weight:700;line-height:1">—</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:5px" id="excl-stat-all"></div>
+            </div>
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center">
+              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px" id="excl-lbl-defrate-wo">排除后 — 不良率</div>
+              <div id="excl-defrate-wo" style="font-size:28px;font-weight:700;line-height:1">—</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:5px" id="excl-stat-wo"></div>
+            </div>
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center">
+              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px" id="excl-lbl-passrate-all">含全部 — 合格率</div>
+              <div id="excl-passrate-all" style="font-size:28px;font-weight:700;color:var(--pass);line-height:1">—</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:5px" id="excl-pstat-all"></div>
+            </div>
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center">
+              <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px" id="excl-lbl-passrate-wo">排除后 — 合格率</div>
+              <div id="excl-passrate-wo" style="font-size:28px;font-weight:700;color:var(--pass);line-height:1">—</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:5px" id="excl-pstat-wo"></div>
+            </div>
+          </div>
+          <!-- Impact banner -->
+          <div id="excl-impact-bar" style="margin-bottom:16px"></div>
+          <!-- Monthly breakdown table -->
+          <div style="margin-bottom:20px;overflow-x:auto;border:1px solid var(--border);border-radius:8px" id="excl-monthly-table"></div>
+          <!-- Per-supplier defect breakdown (shown when multiple selected) -->
+          <div id="excl-defect-section" style="margin-top:20px">
+            <div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px" id="excl-defect-title"></div>
+            <div id="excl-defect-bars"></div>
+          </div>
+        </div>
+        <div id="ov-excl-placeholder" style="text-align:center;padding:24px;color:var(--muted);font-size:13px" data-i18n="s_excl_hint">
+          请勾选左侧供应商，查看其对整体不良率与合格率的影响
+        </div>
+      </div>
     </div>
 
     <!-- SUPPLIER -->
@@ -453,6 +531,61 @@ th.sa .si::after{content:"▲"} th.sd .si::after{content:"▼"} th:not(.sa):not(
       <div id="ql-result"></div>
     </div>
 
+    <!-- SNAPSHOT PAGE -->
+    <div class="page" id="page-snapshot">
+      <!-- Controls — always English -->
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:14px 16px;background:var(--surface1);border-radius:10px;margin-bottom:16px;border:0.5px solid var(--border)">
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px">Year</label>
+          <select id="snap-year" onchange="renderSnapshot()" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 12px;font-size:12px;outline:none"></select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px">Month</label>
+          <select id="snap-month" onchange="renderSnapshot()" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 12px;font-size:12px;outline:none"></select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px">Defect Rate Target (%)</label>
+          <input id="snap-target" type="number" step="0.01" value="3.12" onchange="renderSnapshot()" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:7px 12px;font-size:12px;outline:none;width:90px">
+        </div>
+        <button onclick="downloadSnapshot()" style="background:linear-gradient(135deg,#4f8cff,#7c5fe6);border:none;border-radius:8px;color:#fff;padding:9px 22px;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:7px;box-shadow:0 2px 12px rgba(79,140,255,.35)">
+          📸 Download PNG
+        </button>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:8px;padding-left:2px">Preview — the downloaded image matches this exactly</div>
+      <!-- The snapshot card — always English inside -->
+      <div id="snap-card" style="background:#0f1117;border-radius:14px;padding:28px 28px 24px;max-width:1200px;font-family:'Inter',sans-serif;position:relative;overflow:hidden;border:1px solid rgba(255,255,255,.08)">
+        <div style="position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#4f8cff,#7c5fe6,#ff4d6d)"></div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:22px">
+          <div>
+            <div id="snap-title" style="font-size:22px;font-weight:800;color:#e8eaf6;letter-spacing:-.3px"></div>
+            <div id="snap-subtitle" style="font-size:12px;color:#7b82a8;margin-top:4px"></div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:10px;color:#5a6080;text-transform:uppercase;letter-spacing:.6px">MOUS QC</div>
+            <div id="snap-generated" style="font-size:10px;color:#5a6080;margin-top:2px"></div>
+          </div>
+        </div>
+        <!-- KPIs -->
+        <div id="snap-kpis" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:16px"></div>
+        <!-- Defect Rate Ranking line chart -->
+        <div style="background:#161b2e;border-radius:10px;padding:16px;margin-bottom:16px">
+          <div style="font-size:11px;font-weight:700;color:#7b82a8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Defect Rate Ranking — All Suppliers</div>
+          <div style="position:relative;height:200px"><canvas id="snap-rank-chart"></canvas></div>
+        </div>
+        <!-- Two columns: supplier bars + top defects -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div style="background:#161b2e;border-radius:10px;padding:16px">
+            <div style="font-size:11px;font-weight:700;color:#7b82a8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px">Supplier Defect Rate</div>
+            <div id="snap-sup-list"></div>
+          </div>
+          <div style="background:#161b2e;border-radius:10px;padding:16px">
+            <div style="font-size:11px;font-weight:700;color:#7b82a8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px">Top 10 Defect Types</div>
+            <div id="snap-def-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </div><!-- /main -->
 </div><!-- /dashboard -->
 
@@ -476,28 +609,38 @@ dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
 dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag-over'); handleFile(e.dataTransfer.files[0]); });
 document.getElementById('file-input').addEventListener('change', e => handleFile(e.target.files[0]));
 
-// Auto-load database from GitHub
+// Auto-load database from GitHub via jsDelivr CDN
 const DB_URL = 'https://cdn.jsdelivr.net/gh/Maxdetail996/qc-dashboard@main/qc_database_2026-10-06.db';
 function autoLoadDB() {
-  showLoading(LANG==='zh'?'正在加载数据库…':'Loading database...');
+  if (!SQL) {
+    setTimeout(autoLoadDB, 300);
+    return;
+  }
+  showLoading(LANG==='zh'?'正在加载在线数据库…':'Loading online database...');
   fetch(DB_URL)
     .then(r => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.arrayBuffer();
     })
     .then(buf => {
-      if (!SQL) throw new Error(LANG==='zh'?'sql.js 尚未就绪，请稍后再试':'sql.js not ready, please try again');
       db = new SQL.Database(new Uint8Array(buf));
       const filename = 'qc_database_2026-10-06.db';
-      extractData(filename);
-      showDashboard(filename);
+      extractData();
+      buildDashboard(filename);
+      applyLang();
     })
     .catch(e => {
-      showError((LANG==='zh'?'自动加载失败，请手动上传数据库文件：':'Auto-load failed, please upload manually: ') + e.message);
+      showError((LANG==='zh'?'加载失败，请手动上传：':'Load failed, please upload manually: ') + e.message);
     });
 }
 
-// Auto-load is triggered by button click only
+// Auto-trigger on page load after sql.js is ready
+function waitAndAutoLoad() {
+  if (SQL) { autoLoadDB(); }
+  else { setTimeout(waitAndAutoLoad, 300); }
+}
+// Start auto-load
+waitAndAutoLoad();
 
 function handleFile(file) {
   if (!file) return;
@@ -813,6 +956,7 @@ function switchTab(name) {
   if(name==='records')  renderRecords();
   if(name==='brands')   renderBrands();
   if(name==='lookup')   renderQuickLookup();
+  if(name==='snapshot') initSnapshot();
 }
 function dc(id) { if(CI[id]){CI[id].destroy();delete CI[id];} }
 
@@ -944,7 +1088,19 @@ function renderOverview() {
 
   renderDefectBars('ov-top10', defects);
 
-
+  // ── Supplier exclusion: init month dropdowns + supplier checkbox panel ──
+  (function(){
+    initExclDropdowns();
+    const supSet = [...new Set(reports.map(r=>r.location).filter(Boolean))].sort();
+    // remember which sups were checked before re-render
+    const prevChecked = new Set([...document.querySelectorAll('.excl-sup-chk:checked')].map(c=>c.value));
+    buildExclSupPanel(supSet);
+    // restore previous selections
+    document.querySelectorAll('.excl-sup-chk').forEach(c=>{ if(prevChecked.has(c.value)) c.checked=true; });
+    updateExclLabel();
+    if(prevChecked.size) renderSupplierExclusion();
+    else { const b=document.getElementById('ov-excl-body'); const p=document.getElementById('ov-excl-placeholder'); if(b)b.style.display='none'; if(p)p.style.display='block'; }
+  })();
 
   // ── Monthly combo chart init ──
   (function(){
@@ -960,6 +1116,380 @@ function renderOverview() {
     if(toSel && allYMs.length) toSel.value=allYMs[allYMs.length-1];
     renderOvMonthlyCombo();
   })();
+}
+
+function initExclDropdowns() {
+  const allYMs = [...new Set(RAW_REPORTS.map(r=>getYM(r.submission_time)).filter(Boolean))].sort();
+  const fmtYM = ym => ym.replace(/(\d{4})-0?(\d{1,2})/, '$1年$2月');
+  ['excl-from','excl-to'].forEach(id => {
+    const sel = document.getElementById(id); if(!sel) return;
+    while(sel.options.length > 1) sel.remove(1);
+    allYMs.forEach(ym => { const o=document.createElement('option'); o.value=ym; o.textContent=fmtYM(ym); sel.appendChild(o); });
+  });
+  const toSel = document.getElementById('excl-to');
+  if(toSel && allYMs.length) toSel.value = allYMs[allYMs.length-1];
+}
+
+function buildExclSupPanel(supSet) {
+  const panel = document.getElementById('excl-sup-panel'); if(!panel) return;
+  panel.innerHTML = '';
+  const langEn = (document.documentElement.lang === 'en');
+  // "全选/全不选" toggle
+  const allRow = document.createElement('div');
+  allRow.style.cssText = 'padding:5px 12px;font-size:11px;color:var(--muted);cursor:pointer;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center';
+  allRow.innerHTML = `<input type="checkbox" id="excl-chk-all" style="cursor:pointer"> <label for="excl-chk-all" style="cursor:pointer">${langEn ? 'Select all / None' : '全选 / 全不选'}</label>`;
+  allRow.querySelector('#excl-chk-all').onchange = function(){ document.querySelectorAll('.excl-sup-chk').forEach(c=>{ c.checked=this.checked; }); updateExclLabel(); renderSupplierExclusion(); };
+  panel.appendChild(allRow);
+  supSet.forEach(s => {
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:5px 12px;font-size:12px;color:var(--text);cursor:pointer;display:flex;gap:8px;align-items:center';
+    row.innerHTML = `<input type="checkbox" class="excl-sup-chk" value="${s}" style="cursor:pointer" onchange="updateExclLabel();renderSupplierExclusion()"> <span>${s}</span>`;
+    row.querySelector('span').onclick = () => { const c=row.querySelector('input'); c.checked=!c.checked; updateExclLabel(); renderSupplierExclusion(); };
+    panel.appendChild(row);
+  });
+}
+
+function toggleExclDropdown() {
+  const panel = document.getElementById('excl-sup-panel');
+  if(!panel) return;
+  panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+}
+
+// close panel when clicking outside
+document.addEventListener('click', function(e){
+  const wrapper = document.getElementById('excl-sup-wrapper');
+  if(wrapper && !wrapper.contains(e.target)){
+    const panel = document.getElementById('excl-sup-panel');
+    if(panel) panel.style.display = 'none';
+  }
+});
+
+function updateExclLabel() {
+  const checked = [...document.querySelectorAll('.excl-sup-chk:checked')].map(c=>c.value);
+  const lbl = document.getElementById('excl-sup-label');
+  if(!lbl) return;
+  const langEn = (document.documentElement.lang === 'en');
+  if(!checked.length) { lbl.textContent = langEn ? '-- Select --' : '-- 请勾选 --'; lbl.style.color='var(--muted)'; }
+  else { lbl.textContent = checked.length <= 2 ? checked.join(langEn ? ', ' : '、') : (langEn ? `${checked.length} selected` : `已选 ${checked.length} 家`); lbl.style.color='var(--text)'; }
+}
+
+function getExclSelected() {
+  return new Set([...document.querySelectorAll('.excl-sup-chk:checked')].map(c=>c.value));
+}
+
+function resetExclF() {
+  const allYMs = [...new Set(RAW_REPORTS.map(r=>getYM(r.submission_time)).filter(Boolean))].sort();
+  const from = document.getElementById('excl-from');
+  const to   = document.getElementById('excl-to');
+  if(from) from.value = '';
+  if(to && allYMs.length) to.value = allYMs[allYMs.length-1];
+  document.querySelectorAll('.excl-sup-chk').forEach(c => c.checked=false);
+  const allChk = document.getElementById('excl-chk-all'); if(allChk) allChk.checked=false;
+  updateExclLabel();
+  renderSupplierExclusion();
+}
+
+function renderSupplierExclusion() {
+  const body    = document.getElementById('ov-excl-body');
+  const pholder = document.getElementById('ov-excl-placeholder');
+  const fromVal = (document.getElementById('excl-from')||{}).value || '';
+  const toVal   = (document.getElementById('excl-to')||{}).value   || '';
+  const exclSet = getExclSelected();
+
+  if(!exclSet.size) {
+    if(body) body.style.display='none';
+    if(pholder) pholder.style.display='block';
+    return;
+  }
+  if(body) body.style.display='block';
+  if(pholder) pholder.style.display='none';
+
+  const langEn = (document.documentElement.lang === 'en');
+  const fmtYMlabel = ym => ym.replace(/(\d{4})-0?(\d{1,2})/, langEn ? '$1-$2' : '$1年$2月');
+  const rc = v => v > 5 ? 'var(--danger)' : v > 2 ? 'var(--warn)' : 'var(--pass)';
+  const exclList = [...exclSet];
+
+  // Base reports in selected month range
+  const baseReports = filterReports(ovF).filter(r => {
+    const ym = getYM(r.submission_time);
+    if(fromVal && ym < fromVal) return false;
+    if(toVal   && ym > toVal)   return false;
+    return true;
+  });
+
+  const allAgg     = pivotRow(baseReports, getDefects(baseReports));
+  const woReports  = baseReports.filter(r => !exclSet.has(r.location));
+  const woAgg      = pivotRow(woReports, getDefects(woReports));
+
+  // Pass rates
+  const passRateAll = allAgg.reports ? (allAgg.passes / allAgg.reports * 100) : 0;
+  const passRateWo  = woAgg.reports  ? (woAgg.passes  / woAgg.reports  * 100) : 0;
+  const defRateAll  = allAgg.rate;
+  const defRateWo   = woAgg.rate;
+  const defDiff     = defRateAll - defRateWo;
+  const passDiff    = passRateWo - passRateAll;
+
+  // ── KPI boxes ──
+  const exclLabel = exclList.length <= 2 ? exclList.join('、') : `${exclList.length} 家供应商`;
+  const exclLabelEn = exclList.length <= 2 ? exclList.join(', ') : `${exclList.length} suppliers`;
+
+  const E = id => document.getElementById(id);
+  E('excl-defrate-all').textContent = defRateAll.toFixed(2)+'%';
+  E('excl-defrate-all').style.color = rc(defRateAll);
+  E('excl-defrate-wo').textContent  = defRateWo.toFixed(2)+'%';
+  E('excl-defrate-wo').style.color  = rc(defRateWo);
+  E('excl-stat-all').textContent = langEn
+    ? `${allAgg.reports} insp. · ${fmtN(allAgg.sampleSize)} units sampled`
+    : `${allAgg.reports} 次验货 · 抽检 ${fmtN(allAgg.sampleSize)} 件`;
+  E('excl-stat-wo').textContent = langEn
+    ? `${woAgg.reports} insp. · ${fmtN(woAgg.sampleSize)} units sampled`
+    : `${woAgg.reports} 次验货 · 抽检 ${fmtN(woAgg.sampleSize)} 件`;
+  E('excl-lbl-defrate-all').textContent = langEn ? 'All Suppliers — Defect Rate'  : '含全部 — 不良率';
+  E('excl-lbl-defrate-wo').textContent  = langEn ? `Excl. ${exclLabelEn} — Defect Rate` : `排除${exclLabel} — 不良率`;
+
+  E('excl-passrate-all').textContent = passRateAll.toFixed(1)+'%';
+  E('excl-passrate-wo').textContent  = passRateWo.toFixed(1)+'%';
+  // Stat line: "134 passed out of 171 inspections"
+  E('excl-pstat-all').textContent = langEn
+    ? `${allAgg.passes} passed out of ${allAgg.reports} insp.`
+    : `${allAgg.reports} 次验货中 ${allAgg.passes} 次通过`;
+  E('excl-pstat-wo').textContent = langEn
+    ? `${woAgg.passes} passed out of ${woAgg.reports} insp.`
+    : `${woAgg.reports} 次验货中 ${woAgg.passes} 次通过`;
+  E('excl-lbl-passrate-all').textContent = langEn ? 'All Suppliers — Pass Rate'   : '含全部 — 合格率';
+  E('excl-lbl-passrate-wo').textContent  = langEn ? `Excl. ${exclLabelEn} — Pass Rate` : `排除${exclLabel} — 合格率`;
+
+  // ── KPI verdict tags ──
+  // defect rate: significant if diff > 0.5pp
+  const defVerdict = defDiff >= 0.3 ? (langEn ? '⚠ Key driver of defect rate' : '⚠ 不良率关键来源，重点管控')
+                   : defDiff >  0  ? (langEn ? 'Minor impact on defect rate'  : '对不良率影响较小')
+                   :                 (langEn ? 'No impact'                    : '无明显影响');
+  const defVColor  = defDiff >= 0.3 ? 'var(--danger)' : 'var(--muted)';
+  // pass rate: meaningful only if > 1pp
+  const passVerdict = passDiff > 1   ? (langEn ? '✓ Pass rate improves significantly' : '✓ 合格率显著提升')
+                    : passDiff > 0.3 ? (langEn ? 'Pass rate improves moderately'       : '合格率有所提升')
+                    : passDiff >= 0  ? (langEn ? 'Pass rate barely changes'            : '合格率变化不明显')
+                    :                  (langEn ? 'Pass rate worsens'                   : '合格率反而下降');
+  const passVColor  = passDiff > 1   ? 'var(--pass)' : passDiff > 0.3 ? 'var(--accent)' : 'var(--muted)';
+
+  // inject verdict under each KPI box subtitle
+  ['excl-stat-all','excl-stat-wo'].forEach(id => {
+    const el = E(id); if(!el) return;
+    // remove old verdict if re-rendering
+    const old = el.parentNode.querySelector('.excl-verdict-def');
+    if(old) old.remove();
+  });
+  const injectVerdict = (statId, text, color) => {
+    const el = E(statId); if(!el) return;
+    const tag = document.createElement('div');
+    tag.className = 'excl-verdict-def';
+    tag.style.cssText = `font-size:10px;font-weight:600;color:${color};margin-top:5px;letter-spacing:.3px`;
+    tag.textContent = text;
+    el.parentNode.appendChild(tag);
+  };
+  injectVerdict('excl-stat-all', defVerdict,  defVColor);
+  injectVerdict('excl-stat-wo',  defVerdict,  defVColor);
+  ['excl-pstat-all','excl-pstat-wo'].forEach(id => {
+    const el = E(id); if(!el) return;
+    const old = el.parentNode.querySelector('.excl-verdict-pass');
+    if(old) old.remove();
+  });
+  const injectPassVerdict = (statId, text, color) => {
+    const el = E(statId); if(!el) return;
+    const tag = document.createElement('div');
+    tag.className = 'excl-verdict-pass';
+    tag.style.cssText = `font-size:10px;font-weight:600;color:${color};margin-top:5px;letter-spacing:.3px`;
+    tag.textContent = text;
+    el.parentNode.appendChild(tag);
+  };
+  injectPassVerdict('excl-pstat-all', passVerdict, passVColor);
+  injectPassVerdict('excl-pstat-wo',  passVerdict, passVColor);
+
+  // ── Impact banner — conclusion sentence ──
+  const rangeLabel = (fromVal||toVal) ? ` (${fromVal||'…'} ~ ${toVal||'…'})` : '';
+  const exclInsp   = baseReports.filter(r=>exclSet.has(r.location)).length;
+
+  // build top defect name for conclusion (from first excluded supplier with defects)
+  let topDefectName = '';
+  for(const sup of exclList){
+    const sd = getDefects(baseReports.filter(r=>r.location===sup));
+    if(sd.length){
+      const dk = d => (d.defect_type&&String(d.defect_type).trim())||(d.defect_class&&String(d.defect_class).trim())||'';
+      const dmap = {}; sd.forEach(d=>{ const k=dk(d); if(k) dmap[k]=(dmap[k]||0)+(d.defect_count||0); });
+      const top = Object.entries(dmap).sort((a,b)=>b[1]-a[1])[0];
+      if(top) { topDefectName = top[0]; break; }
+    }
+  }
+
+  // significance: >= 0.3pp is meaningful; label as "key driver" if it's >= 0.3pp
+  const isKeyDriver = defDiff >= 0.3;
+  const conclusionZh = isKeyDriver
+    ? `${exclLabel} 对整体不良率贡献了 <strong style="color:var(--danger)">${defDiff.toFixed(2)} 个百分点</strong>（${defRateAll.toFixed(2)}% → ${defRateWo.toFixed(2)}%）${topDefectName ? '，不良主因为「<strong>' + topDefectName + '</strong>」' : ''}，是拉高整体不良率的关键来源，建议优先管控。`
+    : `排除 ${exclLabel} 后，整体不良率从 ${defRateAll.toFixed(2)}% 降至 ${defRateWo.toFixed(2)}%（↓${defDiff.toFixed(2)}pp），影响较小，该供应商不是当前不良率的主要来源。`;
+  const conclusionEn = isKeyDriver
+    ? `${exclLabelEn} contributes <strong style="color:var(--danger)">${defDiff.toFixed(2)} pp</strong> to the overall defect rate (${defRateAll.toFixed(2)}% → ${defRateWo.toFixed(2)}%)${topDefectName ? `, driven mainly by "<strong>${topDefectName}</strong>"` : ''}. This is a key driver — prioritise quality control here.`
+    : `Excluding ${exclLabelEn} reduces the overall defect rate from ${defRateAll.toFixed(2)}% to ${defRateWo.toFixed(2)}% (↓${defDiff.toFixed(2)}pp). The impact is limited — this supplier is not the main driver of current defects.`;
+
+  E('excl-impact-bar').innerHTML = `
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:14px 16px;">
+      <!-- numbers row -->
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:20px;margin-bottom:12px">
+        <div>
+          <div style="font-size:10px;color:var(--muted);margin-bottom:3px">${langEn?'Defect rate change':'不良率变化'}${rangeLabel}</div>
+          <div style="font-size:20px;font-weight:700;color:${defDiff>0?'var(--pass)':'var(--danger)'}">${defDiff>0?'▼':'▲'} ${Math.abs(defDiff).toFixed(2)}%</div>
+          <div style="font-size:11px;color:var(--muted)">${defRateAll.toFixed(2)}% → ${defRateWo.toFixed(2)}%</div>
+        </div>
+        <div style="width:1px;height:40px;background:var(--border)"></div>
+        <div>
+          <div style="font-size:10px;color:var(--muted);margin-bottom:3px">${langEn?'Pass rate change':'合格率变化'}</div>
+          <div style="font-size:20px;font-weight:700;color:${passDiff>0?'var(--pass)':'var(--danger)'}">${passDiff>0?'▲':'▼'} ${Math.abs(passDiff).toFixed(1)}%</div>
+          <div style="font-size:11px;color:var(--muted)">${passRateAll.toFixed(1)}% → ${passRateWo.toFixed(1)}%</div>
+        </div>
+        <div style="margin-left:auto;font-size:11px;color:var(--muted);text-align:right">
+          ${langEn?`Excl. ${exclLabelEn}:`:`排除 ${exclLabel}：`}<br>
+          ${exclInsp} ${langEn?'inspections excluded':'次验货被排除'}
+        </div>
+      </div>
+      <!-- conclusion -->
+      <div style="font-size:12px;color:var(--text);line-height:1.7;border-top:1px solid var(--border);padding-top:10px">
+        ${langEn ? conclusionEn : conclusionZh}
+      </div>
+    </div>`;
+
+  // ── Monthly breakdown table ──
+  const ymMap = {};
+  baseReports.forEach(r => {
+    const ym = getYM(r.submission_time); if(!ym) return;
+    if(!ymMap[ym]) ymMap[ym] = [];
+    ymMap[ym].push(r);
+  });
+  const yms = Object.keys(ymMap).sort();
+
+  const monthlyRows = yms.map(ym => {
+    const allR = ymMap[ym];
+    const woR  = allR.filter(r => !exclSet.has(r.location));
+    const exR  = allR.filter(r =>  exclSet.has(r.location));
+    const aggA = pivotRow(allR, getDefects(allR));
+    const aggW = pivotRow(woR,  getDefects(woR));
+    const aggE = pivotRow(exR,  getDefects(exR));
+    const hasEx = exR.length > 0;
+    const dDiff = aggA.rate - aggW.rate;
+    const pAll  = aggA.reports ? (aggA.passes/aggA.reports*100) : 0;
+    const pWo   = aggW.reports ? (aggW.passes/aggW.reports*100) : 0;
+    const pDiff = pWo - pAll;
+    const dColor = dDiff > 1 ? 'var(--pass)' : dDiff > 0 ? 'var(--accent)' : 'var(--muted)';
+    const pColor = pDiff > 1 ? 'var(--pass)' : pDiff > 0 ? 'var(--accent)' : 'var(--muted)';
+    return `<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:7px 10px;white-space:nowrap;font-weight:500">${fmtYMlabel(ym)}</td>
+      <td style="padding:7px 10px;text-align:right;color:${rc(aggA.rate)}">${aggA.rate.toFixed(2)}%</td>
+      <td style="padding:7px 10px;text-align:right;color:${hasEx?rc(aggW.rate):'var(--muted)'}">${hasEx?aggW.rate.toFixed(2)+'%':'—'}</td>
+      <td style="padding:7px 10px;text-align:right;font-weight:700;color:${dColor}">${hasEx?(dDiff>0?'▼ ':dDiff<0?'▲ ':'')+Math.abs(dDiff).toFixed(2)+'%':'—'}</td>
+      <td style="padding:7px 10px;text-align:right;color:var(--pass)">${pAll.toFixed(1)}%</td>
+      <td style="padding:7px 10px;text-align:right;color:${hasEx?'var(--pass)':'var(--muted)'}">${hasEx?pWo.toFixed(1)+'%':'—'}</td>
+      <td style="padding:7px 10px;text-align:right;font-weight:700;color:${pColor}">${hasEx?(pDiff>0?'▲ ':pDiff<0?'▼ ':'')+Math.abs(pDiff).toFixed(1)+'%':'—'}</td>
+      <td style="padding:7px 10px;text-align:right;color:var(--muted)">${hasEx?exR.length:'—'}</td>
+      <td style="padding:7px 10px;text-align:right;color:${hasEx?rc(aggE.rate):'var(--muted)'}">${hasEx?aggE.rate.toFixed(2)+'%':'—'}</td>
+    </tr>`;
+  }).join('');
+
+  E('excl-monthly-table').innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:12px">
+      <thead><tr style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid var(--border)">
+        <th style="padding:7px 10px;text-align:left">${langEn?'Month':'月份'}</th>
+        <th style="padding:7px 10px;text-align:right">${langEn?'Defect (All)':'不良率(全)'}</th>
+        <th style="padding:7px 10px;text-align:right">${langEn?'Defect (Excl.)':'不良率(排除后)'}</th>
+        <th style="padding:7px 10px;text-align:right">Δ ${langEn?'Defect':'不良'}</th>
+        <th style="padding:7px 10px;text-align:right">${langEn?'Pass (All)':'合格率(全)'}</th>
+        <th style="padding:7px 10px;text-align:right">${langEn?'Pass (Excl.)':'合格率(排除后)'}</th>
+        <th style="padding:7px 10px;text-align:right">Δ ${langEn?'Pass':'合格'}</th>
+        <th style="padding:7px 10px;text-align:right">${langEn?'Excl. Insp.':'排除验货次'}</th>
+        <th style="padding:7px 10px;text-align:right">${langEn?'Excl. Defect Rate':'排除供应商不良率'}</th>
+      </tr></thead>
+      <tbody>${monthlyRows}</tbody>
+    </table>`;
+
+  // ── Defect breakdown per excluded supplier ──
+  E('excl-defect-title').textContent = langEn
+    ? `Top Defects — Excluded Supplier(s)`
+    : `排除供应商主要不良项`;
+
+  const defBarsEl = E('excl-defect-bars');
+  if(!defBarsEl) return;
+
+  const allTotal = allAgg.sampleSize || 1;
+  const sectionsHTML = exclList.map(sup => {
+    const sRpts    = baseReports.filter(r => r.location === sup);
+    const sDefs    = getDefects(sRpts);
+    const sAgg     = pivotRow(sRpts, sDefs);
+    const sPassRate = sAgg.reports ? (sAgg.passes/sAgg.reports*100) : 0;
+    // contribution to overall defect rate = supplier failedQty / allAgg.sampleSize
+    const contrib  = allTotal ? (sAgg.failedQty / allTotal * 100) : 0;
+    // how much it dragged pass rate: (allAgg.passes - woAgg.passes) / allAgg.reports
+    const passRateAll2 = allAgg.reports ? (allAgg.passes/allAgg.reports*100) : 0;
+    const passRateWo2  = woAgg.reports  ? (woAgg.passes /woAgg.reports *100) : 0;
+    const passDragTotal = passRateWo2 - passRateAll2; // positive = excluded sups dragged pass rate down
+
+    // defect key: use defect_type first (specific), fallback to defect_class (category)
+    const defKey = d => (d.defect_type && String(d.defect_type).trim()) || (d.defect_class && String(d.defect_class).trim()) || (langEn ? 'Other' : '其他');
+
+    if(!sDefs.length) {
+      const noDefSummary = langEn
+        ? `<strong>${sup}</strong> had ${sRpts.length} inspections — defect rate <strong style="color:${rc(sAgg.rate)}">${sAgg.rate.toFixed(2)}%</strong>, pass rate <strong style="color:var(--pass)">${sPassRate.toFixed(1)}%</strong>. No defect line-item records found.`
+        : `<strong>${sup}</strong> 共验货 ${sRpts.length} 次，不良率 <strong style="color:${rc(sAgg.rate)}">${sAgg.rate.toFixed(2)}%</strong>，合格率 <strong style="color:var(--pass)">${sPassRate.toFixed(1)}%</strong>，暂无不良明细数据。`;
+      return `<div style="margin-bottom:16px;padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px">
+        <div style="font-size:12px;line-height:1.7;color:var(--text)">${noDefSummary}</div>
+      </div>`;
+    }
+
+    const dc2 = {};
+    sDefs.forEach(d => { const k=defKey(d); dc2[k]=(dc2[k]||0)+(d.defect_count||0); });
+    const sorted      = Object.entries(dc2).sort((a,b)=>b[1]-a[1]).slice(0,6);
+    const supDefTotal = sorted.reduce((s,[,v])=>s+v, 0);
+
+    // ── Auto summary ──
+    const top3    = sorted.slice(0,3);
+    const sep     = langEn ? ', ' : '、';
+    const quot    = (n,c) => langEn
+      ? `"${n}" (${supDefTotal?(c/supDefTotal*100).toFixed(0):0}%)`
+      : `「${n}」${supDefTotal?(c/supDefTotal*100).toFixed(0):0}%`;
+    const top3str = top3.map(([n,c])=>quot(n,c)).join(sep);
+    const top2sum = top3.slice(0,2).reduce((s,[,v])=>s+v,0);
+    const top2pct = supDefTotal ? (top2sum/supDefTotal*100).toFixed(0) : 0;
+
+    const summaryHTML = langEn
+      ? `<strong>${sup}</strong> had <strong>${sRpts.length}</strong> inspections. Defect rate <strong style="color:${rc(sAgg.rate)}">${sAgg.rate.toFixed(2)}%</strong> vs. overall avg ${defRateAll.toFixed(2)}%; pass rate <strong style="color:var(--pass)">${sPassRate.toFixed(1)}%</strong>. The main defect types driving this high rate are ${top3str} — the top 2 account for <strong>${top2pct}%</strong> of all defects from this supplier. This supplier contributed <strong style="color:var(--danger)">${contrib.toFixed(2)} percentage points</strong> to the overall defect rate${passDragTotal>0.1?` and pulled the overall pass rate down by <strong style="color:var(--danger)">${passDragTotal.toFixed(1)} pp</strong>`:''}. Addressing these defect types at ${sup} would have the greatest improvement impact.`
+      : `<strong>${sup}</strong> 共验货 <strong>${sRpts.length}</strong> 次，不良率 <strong style="color:${rc(sAgg.rate)}">${sAgg.rate.toFixed(2)}%</strong>（整体均值 ${defRateAll.toFixed(2)}%），合格率 <strong style="color:var(--pass)">${sPassRate.toFixed(1)}%</strong>。推高不良率的主要原因是 ${top3str}，其中 Top 2 合计占该供应商不良的 <strong>${top2pct}%</strong>。该供应商对整体不良率的贡献约 <strong style="color:var(--danger)">${contrib.toFixed(2)} 个百分点</strong>${passDragTotal>0.1?`，拉低整体合格率约 <strong style="color:var(--danger)">${passDragTotal.toFixed(1)} 个百分点</strong>`:''}。重点管控上述不良项可最大程度改善整体品质表现。`;
+
+    const bars = sorted.map(([name, cnt]) => {
+      const pctSup = supDefTotal ? (cnt/supDefTotal*100).toFixed(1) : 0;
+      const pctAll = allTotal ? (cnt/allTotal*100).toFixed(2) : 0;
+      return `<div style="margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:2px;flex-wrap:wrap;gap:3px">
+          <span style="font-size:12px;color:var(--text)">${name}</span>
+          <span style="font-size:11px;color:var(--muted)">${fmtN(cnt)} ${langEn?'pcs':'件'} &nbsp;
+            <span style="color:var(--warn)">${pctSup}%</span> ${langEn?'of sup':'占供应商'}
+            &nbsp;<span style="color:var(--danger)">${pctAll}%</span> ${langEn?'of total':'占总抽检'}</span>
+        </div>
+        <div style="background:var(--border);border-radius:4px;height:6px;overflow:hidden">
+          <div style="width:${pctSup}%;background:linear-gradient(90deg,var(--warn),var(--danger));height:100%;border-radius:4px"></div>
+        </div>
+      </div>`;
+    }).join('');
+
+    return `<div style="margin-bottom:20px;padding:14px;background:var(--surface2);border:1px solid var(--border);border-radius:8px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:6px">
+        <span style="font-size:13px;font-weight:700;color:var(--accent)">${sup}</span>
+        <span style="font-size:11px;color:var(--muted)">${sRpts.length} ${langEn?'insp.':'次验货'}</span>
+      </div>
+      <!-- auto summary -->
+      <div style="font-size:12px;line-height:1.8;color:var(--text);background:var(--surface);border-left:3px solid var(--warn);padding:8px 12px;border-radius:0 6px 6px 0;margin-bottom:14px">${summaryHTML}</div>
+      <!-- defect bars -->
+      <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px">${langEn?'Defect breakdown':'不良项分布'}</div>
+      ${bars}
+    </div>`;
+  }).join('');
+
+  defBarsEl.innerHTML = sectionsHTML || `<div style="color:var(--muted);font-size:12px">${langEn?'No data':'暂无数据'}</div>`;
 }
 
 function toggleOvSupRow(uid) {
@@ -2085,6 +2615,13 @@ const T = {
   s_monthly_table:{zh:'月度数据透视', en:'Monthly Data Pivot'},
   s_monthly_trend:{zh:'月度不良率趋势（筛选范围）', en:'Monthly Defect Rate Trend'},
   s_top10:        {zh:'整体前 10 不良缺陷',                                  en:'Top 10 Defects'},
+  s_excl_title:   {zh:'供应商排除对比',                                        en:'Supplier Exclusion Comparison'},
+  s_excl_sub:     {zh:'勾选要排除的供应商，对比排除前后的整体不良率与合格率',    en:'Select suppliers to exclude and compare defect rate & pass rate before/after'},
+  s_excl_select:  {zh:'排除供应商（可多选）',                                   en:'Exclude Suppliers (multi-select)'},
+  s_excl_with:    {zh:'包含全部供应商',                                         en:'All Suppliers (incl.)'},
+  s_excl_without: {zh:'排除后',                                                en:'After Exclusion'},
+  s_excl_hint:        {zh:'请勾选左侧供应商，查看其对整体不良率与合格率的影响', en:'Select suppliers above to see their impact on the overall defect & pass rate'},
+  s_excl_placeholder: {zh:'-- 请勾选 --',                                       en:'-- Select --'},
   s_top_monthly:  {zh:'各月TOP不良项',          en:'Monthly Top Defects'},
   s_sup_status:   {zh:'供应商状态总览', en:'Supplier Status Overview'},
   s_sup_rate:     {zh:'各供应商不良率对比', en:'Supplier Defect Rate Comparison'},
@@ -2163,6 +2700,8 @@ function toggleLang() {
   const btn = document.getElementById('lang-btn');
   if (btn) btn.textContent = LANG === 'zh' ? 'EN' : '中文';
   applyLang();
+  // Restore excl label (applyLang overwrites it via data-i18n)
+  updateExclLabel();
   // Re-render current tab to apply language
   const activePage = document.querySelector('.page:not([style*="none"])');
   if (activePage) {
@@ -2209,7 +2748,207 @@ function applyLang() {
     else if (id === 'records')  renderRecords && renderRecords();
     else if (id === 'brands')   renderBrands && renderBrands();
     else if (id === 'lookup')   renderQuickLookup && renderQuickLookup();
+    else if (id === 'snapshot') initSnapshot && initSnapshot();
   }
+}
+
+// ══════════════════════════════════════════════════════
+// SNAPSHOT PAGE
+// ══════════════════════════════════════════════════════
+function initSnapshot() {
+  const allYMs = [...new Set(RAW_REPORTS.map(r=>getYM(r.submission_time)).filter(Boolean))].sort();
+  const years  = [...new Set(allYMs.map(ym=>ym.slice(0,4)))].sort();
+  const snapYear  = document.getElementById('snap-year');
+  const snapMonth = document.getElementById('snap-month');
+  if(snapYear && !snapYear.options.length) {
+    years.forEach(y => { const o=document.createElement('option'); o.value=y; o.textContent=y; snapYear.appendChild(o); });
+    snapYear.value = years[years.length-1];
+  }
+  if(snapMonth) {
+    const yr = snapYear ? snapYear.value : years[years.length-1];
+    const mos = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const months = allYMs.filter(ym=>ym.startsWith(yr)).map(ym=>ym.slice(5));
+    snapMonth.innerHTML = '';
+    months.forEach(m => { const o=document.createElement('option'); o.value=m; o.textContent=mos[parseInt(m,10)-1]||m; snapMonth.appendChild(o); });
+    snapMonth.value = months[months.length-1];
+  }
+  renderSnapshot();
+}
+
+document.addEventListener('change', function(e){
+  if(e.target.id==='snap-year') {
+    const yr = e.target.value;
+    const allYMs = [...new Set(RAW_REPORTS.map(r=>getYM(r.submission_time)).filter(Boolean))].sort();
+    const snapMonth = document.getElementById('snap-month');
+    if(snapMonth){
+      const mos = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const months = allYMs.filter(ym=>ym.startsWith(yr)).map(ym=>ym.slice(5));
+      snapMonth.innerHTML='';
+      months.forEach(m=>{ const o=document.createElement('option');o.value=m;o.textContent=mos[parseInt(m,10)-1]||m;snapMonth.appendChild(o); });
+      snapMonth.value=months[months.length-1];
+    }
+  }
+});
+
+function getSnapData() {
+  const yr  = (document.getElementById('snap-year')||{}).value||'';
+  const mo  = (document.getElementById('snap-month')||{}).value||'';
+  const ym  = yr && mo ? `${yr}-${mo}` : '';
+  const target = parseFloat((document.getElementById('snap-target')||{}).value||'3.12');
+  const reports = RAW_REPORTS.filter(r=> ym ? getYM(r.submission_time)===ym : true);
+  const defects = getDefects(reports);
+  const agg     = pivotRow(reports, defects);
+  return { yr, mo, ym, target, reports, defects, agg };
+}
+
+const MOS_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function renderSnapshot() {
+  if(!RAW_REPORTS||!RAW_REPORTS.length) return;
+  const { yr, mo, target, reports, defects, agg } = getSnapData();
+  if(!reports.length) { document.getElementById('snap-kpis').innerHTML='<div style="color:#7b82a8;font-size:12px">No data for the selected period.</div>'; return; }
+
+  const passRate  = agg.reports ? (agg.passes/agg.reports*100) : 0;
+  const failRate  = agg.reports ? (agg.fails /agg.reports*100) : 0;
+  const defRate   = agg.rate;
+  const overTarget= defRate > target;
+  const moName    = MOS_EN[parseInt(mo,10)-1] || mo;
+
+  // Header — always English
+  document.getElementById('snap-title').textContent     = `${moName} ${yr} — QC Monthly Report`;
+  document.getElementById('snap-subtitle').textContent  = `${reports.length} inspections · ${fmtN(agg.sampleSize)} units sampled · Target: ≤${target.toFixed(2)}%`;
+  document.getElementById('snap-generated').textContent = `Generated ${new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}`;
+
+  // KPI tiles
+  const kpiBox = (label, value, color, sub, subColor) =>
+    `<div style="background:#161b2e;border-radius:10px;padding:14px 16px;text-align:center">
+      <div style="font-size:10px;color:#5a6080;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">${label}</div>
+      <div style="font-size:26px;font-weight:800;color:${color};line-height:1">${value}</div>
+      ${sub ? `<div style="font-size:11px;color:${subColor||'#5a6080'};margin-top:5px">${sub}</div>` : ''}
+    </div>`;
+
+  document.getElementById('snap-kpis').innerHTML =
+    kpiBox('Inspections',   agg.reports,              '#4f8cff', `${reports.filter(r=>r.is_reinspection).length} re-insp.`) +
+    kpiBox('Pass Rate',     passRate.toFixed(1)+'%',  '#00c48c', `${agg.passes} of ${agg.reports} passed`) +
+    kpiBox('Fail Rate',     failRate.toFixed(1)+'%',  '#ff4d6d', `${agg.fails} failed`) +
+    kpiBox('Defect Rate',   defRate.toFixed(2)+'%',
+      overTarget ? '#ff4d6d' : '#00c48c',
+      overTarget ? `⚠ Over target by +${(defRate-target).toFixed(2)}%` : `✓ On target (≤${target.toFixed(2)}%)`,
+      overTarget ? '#ff4d6d' : '#00c48c') +
+    kpiBox('Defect Qty',    fmtN(agg.failedQty),      '#f5a623', `${agg.dLines} defect lines`);
+
+  // ── Defect Rate Ranking line chart ──
+  const supMap = {};
+  reports.forEach(r=>{ const s=r.location||'?'; if(!supMap[s])supMap[s]=[]; supMap[s].push(r); });
+  const rankData = Object.keys(supMap).map(sup=>{
+    const p = pivotRow(supMap[sup], getDefects(supMap[sup]));
+    return { sup, rate: +p.rate.toFixed(2), insp: p.reports };
+  }).sort((a,b)=>b.rate-a.rate);
+
+  dc('snap-rank-chart');
+  const rcEl = document.getElementById('snap-rank-chart');
+  if(rcEl && rankData.length) {
+    CI['snap-rank-chart'] = new Chart(rcEl, {
+      type: 'line',
+      data: {
+        labels: rankData.map(d=>d.sup),
+        datasets: [{
+          data: rankData.map(d=>d.rate),
+          borderColor: '#4f8cff',
+          backgroundColor: 'rgba(79,140,255,.07)',
+          fill: true, tension: 0.35,
+          pointRadius: 7,
+          pointBackgroundColor: rankData.map(d=>d.rate>5?'#ff4d6d':d.rate>target?'#f5a623':'#00c48c'),
+          pointBorderColor: '#0f1117', pointBorderWidth: 2, pointHoverRadius: 9
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        layout: { padding: { top: 28, bottom: 4, left: 4, right: 4 } },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: ctx => `${rankData[ctx.dataIndex].sup}: ${ctx.parsed.y}%` } },
+          datalabels: {
+            display: true,
+            anchor: 'end', align: ctx => ctx.dataIndex%2===0?'top':'bottom', offset: 3,
+            color: ctx => { const r=rankData[ctx.dataIndex].rate; return r>5?'#ff4d6d':r>target?'#f5a623':'#00c48c'; },
+            font: { size: 10, weight: '700' },
+            formatter: v => v+'%',
+            textStrokeColor: 'rgba(0,0,0,.7)', textStrokeWidth: 3
+          }
+        },
+        scales: {
+          x: { ticks: { color: '#a0a8c8', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,.04)' } },
+          y: { ticks: { color: '#7b82a8', font: { size: 10 }, callback: v=>v+'%' }, grid: { color: 'rgba(255,255,255,.05)' }, beginAtZero: true }
+        }
+      }
+    });
+  }
+
+  // Supplier bar list (sorted high→low, all suppliers)
+  const maxSupRate = rankData.length ? rankData[0].rate : 1;
+  document.getElementById('snap-sup-list').innerHTML = rankData.map((d,i)=>{
+    const w = maxSupRate>0 ? (d.rate/maxSupRate*100).toFixed(1) : 0;
+    const c = d.rate>5?'#ff4d6d':d.rate>target?'#f5a623':'#00c48c';
+    return `<div style="display:grid;grid-template-columns:26px 1fr 48px;align-items:center;gap:6px;margin-bottom:8px">
+      <div style="font-size:10px;font-weight:700;color:#5a6080;text-align:right">#${i+1}</div>
+      <div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:3px">
+          <span style="font-size:11px;color:#c8cce8;font-weight:600">${d.sup}</span>
+          <span style="font-size:11px;color:${c};font-weight:700">${d.rate.toFixed(2)}%</span>
+        </div>
+        <div style="background:#0f1117;border-radius:3px;height:5px;overflow:hidden">
+          <div style="height:100%;width:${w}%;background:${c};border-radius:3px"></div>
+        </div>
+      </div>
+      <div style="font-size:10px;color:#5a6080;text-align:right">${d.insp} insp.</div>
+    </div>`;
+  }).join('');
+
+  // Top defects
+  const defCounts={};
+  defects.forEach(d=>{ if(d.defect_type) defCounts[d.defect_type]=(defCounts[d.defect_type]||0)+(d.defect_count||0); });
+  const topDefs = Object.entries(defCounts).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const totalDef= defects.reduce((s,d)=>s+(d.defect_count||0),0);
+  const maxDef  = topDefs.length?topDefs[0][1]:1;
+  const palDef  = ['#ff4d6d','#f5a623','#4f8cff','#00d2a0','#c77dff','#ff9a3c','#48cae4','#aaf683','#ffd166','#ef476f'];
+
+  document.getElementById('snap-def-list').innerHTML = topDefs.map(([name,cnt],i)=>{
+    const pct = totalDef ? (cnt/totalDef*100).toFixed(1) : 0;
+    const w   = (cnt/maxDef*100).toFixed(1);
+    const sn  = name.length>30 ? name.slice(0,30)+'…' : name;
+    return `<div style="margin-bottom:9px">
+      <div style="display:flex;justify-content:space-between;margin-bottom:3px">
+        <span style="font-size:11px;color:#c8cce8">${sn}</span>
+        <span style="font-size:11px;color:#7b82a8">${cnt} <span style="color:${palDef[i%palDef.length]};font-weight:700">${pct}%</span></span>
+      </div>
+      <div style="background:#0f1117;border-radius:3px;height:5px;overflow:hidden">
+        <div style="height:100%;width:${w}%;background:${palDef[i%palDef.length]};border-radius:3px"></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function downloadSnapshot() {
+  const card = document.getElementById('snap-card');
+  if(!card) return;
+  const { yr, mo } = getSnapData();
+  try {
+    const btn = document.querySelector('#page-snapshot button[onclick="downloadSnapshot()"]');
+    if(btn){ const orig=btn.textContent; btn.textContent='⏳ 生成中…'; btn.disabled=true;
+      await new Promise(r=>setTimeout(r,80));
+      const canvas = await html2canvas(card, {
+        backgroundColor:'#0f1117', scale:2, useCORS:true, logging:false,
+        onclone: doc => { doc.getElementById('snap-card').style.minWidth='900px'; }
+      });
+      btn.textContent=orig; btn.disabled=false;
+      const a=document.createElement('a');
+      const moNameDl = MOS_EN[parseInt(mo,10)-1]||mo;
+      a.download=`Mous_QC_Report_${moNameDl}_${yr}.png`;
+      a.href=canvas.toDataURL('image/png');
+      a.click();
+    }
+  } catch(e) { alert('截图失败：'+e.message); }
 }
 
 </script>
